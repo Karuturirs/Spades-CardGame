@@ -153,6 +153,12 @@ Then open [http://127.0.0.1:8080](http://127.0.0.1:8080).
 npx @tauri-apps/cli build
 ```
 
+### Build a DMG with GitHub Actions
+
+The **Build macOS DMG** workflow runs on pushes to `main`, pull requests, version tags, or when started manually from the Actions tab. It builds an unsigned macOS DMG and uploads it as the `spades-scorekeeper-macos-dmg` workflow artifact. Download the artifact from the completed workflow run; the DMG is retained for 14 days.
+
+The workflow builds for the architecture of GitHub's `macos-latest` runner. Code signing and notarization are not configured.
+
 ---
 
 ## 🧪 Automated Unit Tests
