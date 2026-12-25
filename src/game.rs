@@ -12,23 +12,46 @@ pub struct HistoricalPlayerResult {
     pub bag_penalties_count: i32,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_13() -> usize {
+    13
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameRecord {
     pub id: String,
     pub timestamp: String,
+    #[serde(default = "default_13")]
     pub total_rounds: usize,
     pub winner_name: String,
     pub winner_score: i32,
     pub standings: Vec<HistoricalPlayerResult>,
+    #[serde(default = "default_true")]
+    pub is_completed: bool,
+    #[serde(default)]
+    pub current_round: usize,
+    #[serde(default)]
+    pub phase_name: String,
+    #[serde(default)]
+    pub players: Vec<Player>,
+    #[serde(default)]
+    pub completed_rounds: Vec<RoundRecord>,
+    #[serde(default)]
+    pub current_bids: Vec<i32>,
+    #[serde(default)]
+    pub current_wins: Vec<i32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     pub id: usize,
     pub name: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerRoundData {
     pub guess: i32,
     pub won: i32,
@@ -45,7 +68,7 @@ pub struct PlayerTotal {
     pub total_tricks_won: i32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundRecord {
     pub round_num: usize, // 1 to 13
     pub cards: usize,     // 1 to 13
@@ -217,8 +240,27 @@ pub fn get_round_cards(round_num: usize) -> usize {
     }
 }
 
-pub const MAX_SAVED_GAMES: usize = 5;
+pub const MAX_SAVED_GAMES: usize = 10;
 pub const STORAGE_KEY: &str = "spades_game_history_v1";
+pub const ACTIVE_SESSION_KEY: &str = "spades_active_game_id_v1";
+
+/// Generate a unique game identifier based on timestamp.
+pub fn generate_game_id() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let ms = js_sys::Date::now() as u64;
+        format!("spades-{}", ms)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        format!("spades-{}", ms)
+    }
+}
 
 /// Get current human-readable timestamp (e.g. "Dec 24, 2026, 7:15 PM").
 pub fn get_current_timestamp() -> String {
@@ -239,24 +281,51 @@ pub fn get_current_timestamp() -> String {
     }
 }
 
-/// Maintain at most the last 5 games, with newest game first.
-pub fn update_history_list(mut history: Vec<GameRecord>, new_game: GameRecord) -> Vec<GameRecord> {
-    history.insert(0, new_game);
+/// Maintain at most MAX_SAVED_GAMES (10), moving updated/new games to the front.
+pub fn upsert_game_record(mut history: Vec<GameRecord>, record: GameRecord) -> Vec<GameRecord> {
+    if let Some(pos) = history.iter().position(|g| g.id == record.id) {
+        history.remove(pos);
+    }
+    history.insert(0, record);
     history.truncate(MAX_SAVED_GAMES);
     history
 }
 
-/// Create a serializable GameRecord from players and completed rounds.
-pub fn create_game_record(
-    players: &[Player],
-    rounds: &[RoundRecord],
-    total_rounds: usize,
+/// Delete a game with a given ID from the history list.
+pub fn delete_game_from_history_list(mut history: Vec<GameRecord>, game_id: &str) -> Vec<GameRecord> {
+    history.retain(|g| g.id != game_id);
+    history
+}
+
+/// Maintain at most the last MAX_SAVED_GAMES games, with newest game first.
+#[allow(dead_code)]
+pub fn update_history_list(history: Vec<GameRecord>, new_game: GameRecord) -> Vec<GameRecord> {
+    upsert_game_record(history, new_game)
+}
+
+/// Create a snapshot of an active or completed game record with updated standings.
+pub fn create_game_snapshot(
+    id: String,
     timestamp: String,
+    total_rounds: usize,
+    current_round: usize,
+    phase_name: String,
+    players: &[Player],
+    completed_rounds: &[RoundRecord],
+    current_bids: &[i32],
+    current_wins: &[i32],
+    is_completed: bool,
 ) -> GameRecord {
-    let standings = compute_all_standings(players, rounds);
-    let winner = standings.first();
-    let winner_name = winner.map(|s| s.name.clone()).unwrap_or_else(|| "Unknown".to_string());
-    let winner_score = winner.map(|s| s.total_score).unwrap_or(0);
+    let standings = compute_all_standings(players, completed_rounds);
+    let (winner_name, winner_score) = if let Some(winner) = standings.first() {
+        if completed_rounds.is_empty() {
+            ("—".to_string(), 0)
+        } else {
+            (winner.name.clone(), winner.total_score)
+        }
+    } else {
+        ("—".to_string(), 0)
+    };
 
     let player_results: Vec<HistoricalPlayerResult> = standings
         .iter()
@@ -271,12 +340,53 @@ pub fn create_game_record(
         .collect();
 
     GameRecord {
-        id: format!("{}-{}", timestamp, rounds.len()),
+        id,
         timestamp,
-        total_rounds: rounds.len().min(total_rounds),
+        total_rounds,
         winner_name,
         winner_score,
         standings: player_results,
+        is_completed,
+        current_round,
+        phase_name,
+        players: players.to_vec(),
+        completed_rounds: completed_rounds.to_vec(),
+        current_bids: current_bids.to_vec(),
+        current_wins: current_wins.to_vec(),
+    }
+}
+
+/// Create a serializable GameRecord from players and completed rounds.
+#[allow(dead_code)]
+pub fn create_game_record(
+    players: &[Player],
+    rounds: &[RoundRecord],
+    total_rounds: usize,
+    timestamp: String,
+) -> GameRecord {
+    let id = format!("{}-{}", timestamp, rounds.len());
+    create_game_snapshot(
+        id,
+        timestamp,
+        rounds.len().min(total_rounds),
+        rounds.len(),
+        "GameOver".to_string(),
+        players,
+        rounds,
+        &[],
+        &[],
+        true,
+    )
+}
+
+/// Save the full game history list to localStorage.
+pub fn save_game_history_to_storage(history: &[GameRecord]) {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            if let Ok(json_str) = serde_json::to_string(history) {
+                let _ = storage.set_item(STORAGE_KEY, &json_str);
+            }
+        }
     }
 }
 
@@ -294,26 +404,65 @@ pub fn load_game_history() -> Vec<GameRecord> {
     Vec::new()
 }
 
-/// Save a newly completed game into persistent localStorage, keeping at most the last 5 games.
-pub fn save_completed_game(record: GameRecord) -> Vec<GameRecord> {
+/// Save or update a game in persistent localStorage, keeping at most MAX_SAVED_GAMES (10).
+pub fn save_or_update_game(record: GameRecord) -> Vec<GameRecord> {
     let history = load_game_history();
-    let updated = update_history_list(history, record);
-
-    if let Some(window) = web_sys::window() {
-        if let Ok(Some(storage)) = window.local_storage() {
-            if let Ok(json_str) = serde_json::to_string(&updated) {
-                let _ = storage.set_item(STORAGE_KEY, &json_str);
-            }
-        }
-    }
+    let updated = upsert_game_record(history, record);
+    save_game_history_to_storage(&updated);
     updated
 }
 
-/// Clear saved game history from localStorage.
+/// Delete an individual game from persistent localStorage by its ID.
+pub fn delete_game_by_id(game_id: &str) -> Vec<GameRecord> {
+    let history = load_game_history();
+    let updated = delete_game_from_history_list(history, game_id);
+    save_game_history_to_storage(&updated);
+    updated
+}
+
+/// Save a newly completed game into persistent localStorage, keeping at most the last 10 games.
+#[allow(dead_code)]
+pub fn save_completed_game(record: GameRecord) -> Vec<GameRecord> {
+    save_or_update_game(record)
+}
+
+/// Load active session game ID if an in-progress game is active.
+pub fn load_active_session_id() -> Option<String> {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            if let Ok(Some(id)) = storage.get_item(ACTIVE_SESSION_KEY) {
+                let trimmed = id.trim().to_string();
+                if !trimmed.is_empty() {
+                    return Some(trimmed);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Save or clear the active session game ID in localStorage.
+pub fn save_active_session_id(id: Option<&str>) {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            match id {
+                Some(val) => {
+                    let _ = storage.set_item(ACTIVE_SESSION_KEY, val);
+                }
+                None => {
+                    let _ = storage.remove_item(ACTIVE_SESSION_KEY);
+                }
+            }
+        }
+    }
+}
+
+/// Clear saved game history and active session from localStorage.
 pub fn clear_game_history() {
     if let Some(window) = web_sys::window() {
         if let Ok(Some(storage)) = window.local_storage() {
             let _ = storage.remove_item(STORAGE_KEY);
+            let _ = storage.remove_item(ACTIVE_SESSION_KEY);
         }
     }
 }
@@ -566,9 +715,9 @@ mod tests {
     }
 
     #[test]
-    fn test_game_history_truncation_to_5() {
+    fn test_game_history_truncation_to_10() {
         let mut history = Vec::new();
-        for i in 1..=8 {
+        for i in 1..=15 {
             let record = GameRecord {
                 id: format!("game-{}", i),
                 timestamp: format!("Time {}", i),
@@ -576,15 +725,149 @@ mod tests {
                 winner_name: format!("Player {}", i),
                 winner_score: i * 50,
                 standings: vec![],
+                is_completed: true,
+                current_round: 13,
+                phase_name: "GameOver".to_string(),
+                players: vec![],
+                completed_rounds: vec![],
+                current_bids: vec![],
+                current_wins: vec![],
             };
             history = update_history_list(history, record);
         }
 
-        // Must retain at most 5 games
-        assert_eq!(history.len(), 5);
-        // Most recent first: game-8, game-7, game-6, game-5, game-4
-        assert_eq!(history[0].id, "game-8");
-        assert_eq!(history[4].id, "game-4");
+        // Must retain at most 10 games
+        assert_eq!(history.len(), 10);
+        // Most recent first: game-15 down to game-6
+        assert_eq!(history[0].id, "game-15");
+        assert_eq!(history[9].id, "game-6");
+    }
+
+    #[test]
+    fn test_delete_game_individually() {
+        let mut history = Vec::new();
+        for i in 1..=5 {
+            let record = GameRecord {
+                id: format!("game-{}", i),
+                timestamp: format!("Time {}", i),
+                total_rounds: 13,
+                winner_name: format!("Player {}", i),
+                winner_score: i * 10,
+                standings: vec![],
+                is_completed: true,
+                current_round: 13,
+                phase_name: "GameOver".to_string(),
+                players: vec![],
+                completed_rounds: vec![],
+                current_bids: vec![],
+                current_wins: vec![],
+            };
+            history.push(record);
+        }
+
+        // Delete game-3
+        let updated = delete_game_from_history_list(history, "game-3");
+        assert_eq!(updated.len(), 4);
+        assert!(!updated.iter().any(|g| g.id == "game-3"));
+        assert_eq!(updated[0].id, "game-1");
+        assert_eq!(updated[1].id, "game-2");
+        assert_eq!(updated[2].id, "game-4");
+        assert_eq!(updated[3].id, "game-5");
+    }
+
+    #[test]
+    fn test_upsert_game_record_updates_in_place() {
+        let mut history = Vec::new();
+        let record1 = GameRecord {
+            id: "game-1".to_string(),
+            timestamp: "Time 1".to_string(),
+            total_rounds: 13,
+            winner_name: "Player 1".to_string(),
+            winner_score: 10,
+            standings: vec![],
+            is_completed: false,
+            current_round: 1,
+            phase_name: "Bidding".to_string(),
+            players: vec![],
+            completed_rounds: vec![],
+            current_bids: vec![],
+            current_wins: vec![],
+        };
+        history = upsert_game_record(history, record1);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].current_round, 1);
+
+        // Update game-1 to round 3
+        let mut updated_rec1 = history[0].clone();
+        updated_rec1.current_round = 3;
+        updated_rec1.phase_name = "EnteringWins".to_string();
+        history = upsert_game_record(history, updated_rec1);
+
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].current_round, 3);
+        assert_eq!(history[0].phase_name, "EnteringWins");
+    }
+
+    #[test]
+    fn test_create_game_snapshot_in_progress() {
+        let players = vec![
+            Player { id: 0, name: "Alice".to_string() },
+            Player { id: 1, name: "Bob".to_string() },
+        ];
+        let rounds = vec![
+            RoundRecord {
+                round_num: 1,
+                cards: 1,
+                dealer_id: 0,
+                player_data: vec![
+                    PlayerRoundData { guess: 1, won: 1, score_delta: 10, bags_delta: 0 },
+                    PlayerRoundData { guess: 1, won: 0, score_delta: -10, bags_delta: 0 },
+                ],
+            },
+        ];
+
+        let snapshot = create_game_snapshot(
+            "active-123".to_string(),
+            "Dec 25, 2026, 8:00 PM".to_string(),
+            13,
+            2,
+            "Bidding".to_string(),
+            &players,
+            &rounds,
+            &[1, 1],
+            &[0, 0],
+            false,
+        );
+
+        assert_eq!(snapshot.id, "active-123");
+        assert!(!snapshot.is_completed);
+        assert_eq!(snapshot.current_round, 2);
+        assert_eq!(snapshot.winner_name, "Alice");
+        assert_eq!(snapshot.winner_score, 10);
+        assert_eq!(snapshot.players.len(), 2);
+        assert_eq!(snapshot.completed_rounds.len(), 1);
+        assert_eq!(snapshot.current_bids, vec![1, 1]);
+    }
+
+    #[test]
+    fn test_legacy_json_deserialization_backwards_compatibility() {
+        let legacy_json = r#"[
+            {
+                "id": "legacy-game-1",
+                "timestamp": "Dec 24, 2026, 6:00 PM",
+                "total_rounds": 13,
+                "winner_name": "Charlie",
+                "winner_score": 85,
+                "standings": []
+            }
+        ]"#;
+
+        let parsed: Vec<GameRecord> = serde_json::from_str(legacy_json).expect("should parse legacy json");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id, "legacy-game-1");
+        assert!(parsed[0].is_completed);
+        assert_eq!(parsed[0].total_rounds, 13);
+        assert_eq!(parsed[0].winner_name, "Charlie");
     }
 
     #[test]

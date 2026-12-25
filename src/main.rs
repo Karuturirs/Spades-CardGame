@@ -14,31 +14,156 @@ pub enum AppPhase {
 
 #[component]
 pub fn App() -> impl IntoView {
+    // Persistent game history state (last 10 games stored in localStorage)
+    let initial_history = load_game_history();
+    let initial_active_id = load_active_session_id();
+
+    // Check if an in-progress game should be resumed immediately on startup/refresh
+    let resumed_active_game = initial_active_id.as_deref().and_then(|id| {
+        initial_history.iter().find(|g| g.id == id && !g.is_completed).cloned()
+    });
+
+    let initial_phase = match &resumed_active_game {
+        Some(game) => match game.phase_name.as_str() {
+            "EnteringWins" => AppPhase::EnteringWins,
+            "Round13Prompt" => AppPhase::Round13Prompt,
+            _ => AppPhase::Bidding,
+        },
+        None => AppPhase::Setup,
+    };
+
+    let initial_players = resumed_active_game
+        .as_ref()
+        .map(|g| g.players.clone())
+        .unwrap_or_default();
+
+    let initial_p_count = if !initial_players.is_empty() {
+        initial_players.len()
+    } else {
+        4usize
+    };
+
+    let initial_current_round = resumed_active_game
+        .as_ref()
+        .map(|g| g.current_round.max(1))
+        .unwrap_or(1usize);
+
+    let initial_total_rounds = resumed_active_game
+        .as_ref()
+        .map(|g| g.total_rounds.max(13))
+        .unwrap_or(13usize);
+
+    let initial_completed_rounds = resumed_active_game
+        .as_ref()
+        .map(|g| g.completed_rounds.clone())
+        .unwrap_or_default();
+
+    let initial_bids = resumed_active_game
+        .as_ref()
+        .map(|g| {
+            if g.current_bids.len() == g.players.len() {
+                g.current_bids.clone()
+            } else {
+                vec![0; g.players.len()]
+            }
+        })
+        .unwrap_or_else(|| vec![0; initial_p_count]);
+
+    let initial_wins = resumed_active_game
+        .as_ref()
+        .map(|g| {
+            if g.current_wins.len() == g.players.len() {
+                g.current_wins.clone()
+            } else {
+                vec![0; g.players.len()]
+            }
+        })
+        .unwrap_or_else(|| vec![0; initial_p_count]);
+
+    let initial_game_id = resumed_active_game.as_ref().map(|g| g.id.clone());
+    let initial_game_timestamp = resumed_active_game
+        .as_ref()
+        .map(|g| g.timestamp.clone())
+        .unwrap_or_default();
+
+    let initial_player_names = if !initial_players.is_empty() {
+        initial_players.iter().map(|p| p.name.clone()).collect()
+    } else {
+        vec![
+            "Player 1".to_string(),
+            "Player 2".to_string(),
+            "Player 3".to_string(),
+            "Player 4".to_string(),
+        ]
+    };
+
     // Game configuration state
-    let (num_players, set_num_players) = signal(4usize);
-    let (player_names, set_player_names) = signal(vec![
-        "Player 1".to_string(),
-        "Player 2".to_string(),
-        "Player 3".to_string(),
-        "Player 4".to_string(),
-    ]);
+    let (num_players, set_num_players) = signal(initial_p_count);
+    let (player_names, set_player_names) = signal(initial_player_names);
+
+    // Active game ID and timestamp
+    let (active_game_id, set_active_game_id) = signal(initial_game_id);
+    let (active_game_timestamp, set_active_game_timestamp) = signal(initial_game_timestamp);
 
     // Active game state
-    let (phase, set_phase) = signal(AppPhase::Setup);
-    let (players, set_players) = signal(Vec::<Player>::new());
-    let (current_round, set_current_round) = signal(1usize); // 1 to 25
-    let (total_rounds, set_total_rounds) = signal(13usize); // 13 standard, or 25 if extended reverse
-    let (completed_rounds, set_completed_rounds) = signal(Vec::<RoundRecord>::new());
+    let (phase, set_phase) = signal(initial_phase);
+    let (players, set_players) = signal(initial_players);
+    let (current_round, set_current_round) = signal(initial_current_round);
+    let (total_rounds, set_total_rounds) = signal(initial_total_rounds);
+    let (completed_rounds, set_completed_rounds) = signal(initial_completed_rounds);
 
-    // Persistent game history state (last 5 games stored in localStorage)
-    let (game_history, set_game_history) = signal(load_game_history());
+    // Persistent game history state (last 10 games stored in localStorage)
+    let (game_history, set_game_history) = signal(initial_history);
 
     // Current round input buffers
-    let (current_bids, set_current_bids) = signal(Vec::<i32>::new());
-    let (current_wins, set_current_wins) = signal(Vec::<i32>::new());
+    let (current_bids, set_current_bids) = signal(initial_bids);
+    let (current_wins, set_current_wins) = signal(initial_wins);
 
     // Modal or editing state for previous round
     let (editing_round, set_editing_round) = signal(Option::<usize>::None);
+
+    // Persist active game state to localStorage
+    let persist_current_game = move |override_phase: Option<AppPhase>, is_done: bool| {
+        let eff_phase = override_phase.unwrap_or_else(|| phase.get());
+        let phase_str = match eff_phase {
+            AppPhase::Setup => "Setup",
+            AppPhase::Bidding => "Bidding",
+            AppPhase::EnteringWins => "EnteringWins",
+            AppPhase::Round13Prompt => "Round13Prompt",
+            AppPhase::GameOver => "GameOver",
+        };
+
+        let id = active_game_id.get().unwrap_or_else(generate_game_id);
+        let timestamp = {
+            let t = active_game_timestamp.get();
+            if t.is_empty() {
+                get_current_timestamp()
+            } else {
+                t
+            }
+        };
+
+        let snapshot = create_game_snapshot(
+            id.clone(),
+            timestamp,
+            total_rounds.get(),
+            current_round.get(),
+            phase_str.to_string(),
+            &players.get(),
+            &completed_rounds.get(),
+            &current_bids.get(),
+            &current_wins.get(),
+            is_done,
+        );
+
+        let updated = save_or_update_game(snapshot);
+        set_game_history.set(updated);
+        if is_done {
+            save_active_session_id(None);
+        } else {
+            save_active_session_id(Some(&id));
+        }
+    };
 
     // Synchronize player name fields when num_players changes in Setup
     let update_player_count = move |count: usize| {
@@ -75,7 +200,12 @@ pub fn App() -> impl IntoView {
             .collect();
 
         let p_count = new_players.len();
-        set_players.set(new_players);
+        let new_id = generate_game_id();
+        let timestamp = get_current_timestamp();
+
+        set_active_game_id.set(Some(new_id.clone()));
+        set_active_game_timestamp.set(timestamp.clone());
+        set_players.set(new_players.clone());
         set_completed_rounds.set(Vec::new());
         set_total_rounds.set(13);
         set_current_round.set(1);
@@ -83,14 +213,71 @@ pub fn App() -> impl IntoView {
         set_current_wins.set(vec![0; p_count]);
         set_editing_round.set(None);
         set_phase.set(AppPhase::Bidding);
+
+        let snapshot = create_game_snapshot(
+            new_id.clone(),
+            timestamp,
+            13,
+            1,
+            "Bidding".to_string(),
+            &new_players,
+            &[],
+            &vec![0; p_count],
+            &vec![0; p_count],
+            false,
+        );
+        let updated = save_or_update_game(snapshot);
+        set_game_history.set(updated);
+        save_active_session_id(Some(&new_id));
     };
 
-    // Reset back to setup screen
+    // Resume an in-progress game from history or banner
+    let resume_game = move |game: GameRecord| {
+        let p_count = game.players.len();
+        set_active_game_id.set(Some(game.id.clone()));
+        set_active_game_timestamp.set(game.timestamp.clone());
+        set_players.set(game.players.clone());
+        set_completed_rounds.set(game.completed_rounds.clone());
+        set_current_round.set(game.current_round.max(1));
+        set_total_rounds.set(game.total_rounds.max(13));
+
+        let bids = if game.current_bids.len() == p_count {
+            game.current_bids
+        } else {
+            vec![0; p_count]
+        };
+        let wins = if game.current_wins.len() == p_count {
+            game.current_wins
+        } else {
+            vec![0; p_count]
+        };
+        set_current_bids.set(bids);
+        set_current_wins.set(wins);
+        set_editing_round.set(None);
+
+        let target_phase = match game.phase_name.as_str() {
+            "EnteringWins" => AppPhase::EnteringWins,
+            "Round13Prompt" => AppPhase::Round13Prompt,
+            _ => AppPhase::Bidding,
+        };
+        set_phase.set(target_phase);
+        save_active_session_id(Some(&game.id));
+    };
+
+    // Delete an individual game from history
+    let delete_game = move |game_id: String| {
+        let updated = delete_game_by_id(&game_id);
+        set_game_history.set(updated);
+        if active_game_id.get().as_deref() == Some(&game_id) {
+            set_active_game_id.set(None);
+            save_active_session_id(None);
+        }
+    };
+
+    // Reset back to setup screen (keeps in-progress games preserved in history)
     let reset_game = move |_| {
+        save_active_session_id(None);
         set_phase.set(AppPhase::Setup);
-        set_total_rounds.set(13);
-        set_completed_rounds.set(Vec::new());
-        set_current_round.set(1);
         set_editing_round.set(None);
     };
 
@@ -99,29 +286,20 @@ pub fn App() -> impl IntoView {
         let p_count = players.get().len();
         set_current_wins.set(vec![0; p_count]);
         set_phase.set(AppPhase::EnteringWins);
+        persist_current_game(Some(AppPhase::EnteringWins), false);
     };
 
     // Back from wins to bids
     let back_to_bids = move |_| {
         set_phase.set(AppPhase::Bidding);
-    };
-
-    // Record game in persistent storage
-    let record_game_completion = move |tot_r: usize| {
-        let p_list = players.get();
-        let r_list = completed_rounds.get();
-        if !r_list.is_empty() {
-            let timestamp = get_current_timestamp();
-            let record = create_game_record(&p_list, &r_list, tot_r, timestamp);
-            let updated = save_completed_game(record);
-            set_game_history.set(updated);
-        }
+        persist_current_game(Some(AppPhase::Bidding), false);
     };
 
     // Clear saved history
     let clear_history = move |_| {
         clear_game_history();
         set_game_history.set(Vec::new());
+        set_active_game_id.set(None);
     };
 
     // Submit tricks won for current round
@@ -161,15 +339,17 @@ pub fn App() -> impl IntoView {
         if r_num == 13 && total_rounds.get() == 13 {
             // Prompt user if they want to play reverse rounds (12 to 1) or finish now
             set_phase.set(AppPhase::Round13Prompt);
+            persist_current_game(Some(AppPhase::Round13Prompt), false);
         } else if r_num >= total_rounds.get() {
-            record_game_completion(total_rounds.get());
             set_phase.set(AppPhase::GameOver);
+            persist_current_game(Some(AppPhase::GameOver), true);
         } else {
             let next_r = r_num + 1;
             set_current_round.set(next_r);
             set_current_bids.set(vec![0; p_list.len()]);
             set_current_wins.set(vec![0; p_list.len()]);
             set_phase.set(AppPhase::Bidding);
+            persist_current_game(Some(AppPhase::Bidding), false);
         }
     };
 
@@ -181,12 +361,14 @@ pub fn App() -> impl IntoView {
         set_current_bids.set(vec![0; p_count]);
         set_current_wins.set(vec![0; p_count]);
         set_phase.set(AppPhase::Bidding);
+        persist_current_game(Some(AppPhase::Bidding), false);
     };
 
     // User chooses to conclude game at round 13
     let finish_game_at_round_13 = move |_| {
-        record_game_completion(13);
+        set_total_rounds.set(13);
         set_phase.set(AppPhase::GameOver);
+        persist_current_game(Some(AppPhase::GameOver), true);
     };
 
     // Update individual player bid
@@ -197,6 +379,7 @@ pub fn App() -> impl IntoView {
                 *b = (*b + delta).clamp(0, max_cards);
             }
         });
+        persist_current_game(None, false);
     };
 
     // Set individual player bid directly
@@ -207,6 +390,7 @@ pub fn App() -> impl IntoView {
                 *b = val.clamp(0, max_cards);
             }
         });
+        persist_current_game(None, false);
     };
 
     // Update individual player tricks won
@@ -217,6 +401,7 @@ pub fn App() -> impl IntoView {
                 *w = (*w + delta).clamp(0, max_cards);
             }
         });
+        persist_current_game(None, false);
     };
 
     // Set individual player tricks won directly
@@ -227,6 +412,7 @@ pub fn App() -> impl IntoView {
                 *w = val.clamp(0, max_cards);
             }
         });
+        persist_current_game(None, false);
     };
 
     // Reopen a previous round for correction
@@ -242,6 +428,7 @@ pub fn App() -> impl IntoView {
             }
         });
         set_editing_round.set(None);
+        persist_current_game(None, false);
     };
 
     view! {
@@ -287,6 +474,8 @@ pub fn App() -> impl IntoView {
                             on_count_change=update_player_count
                             on_start=start_game
                             on_clear_history=clear_history
+                            on_delete_history=delete_game
+                            on_resume_game=resume_game
                         />
                     }.into_any(),
 
@@ -322,6 +511,8 @@ pub fn App() -> impl IntoView {
                             game_history=game_history
                             on_new_game=reset_game
                             on_clear_history=clear_history
+                            on_delete_history=delete_game
+                            on_resume_game=resume_game
                         />
                     }.into_any(),
                 }}
@@ -334,12 +525,16 @@ pub fn App() -> impl IntoView {
 // RECENT GAME HISTORY VIEW
 // -------------------------------------------------------------
 #[component]
-fn RecentHistoryView<CH>(
+fn RecentHistoryView<CH, DH, RH>(
     game_history: ReadSignal<Vec<GameRecord>>,
     on_clear: CH,
+    on_delete: DH,
+    on_resume: RH,
 ) -> impl IntoView
 where
     CH: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+    DH: Fn(String) + Copy + Send + Sync + 'static,
+    RH: Fn(GameRecord) + Copy + Send + Sync + 'static,
 {
     view! {
         <div class="history-card">
@@ -347,14 +542,16 @@ where
                 <div class="history-title-group">
                     <span class="history-icon">"📜"</span>
                     <h3>"Recent Game History"</h3>
-                    <span class="history-badge">"Last 5 Games Saved"</span>
+                    <span class="history-badge">
+                        {move || format!("{}/{} Games Saved", game_history.get().len(), MAX_SAVED_GAMES)}
+                    </span>
                 </div>
                 {move || {
                     let history = game_history.get();
                     if !history.is_empty() {
                         view! {
                             <button type="button" class="btn-clear-history" on:click=on_clear>
-                                "Clear History"
+                                "Clear All History"
                             </button>
                         }.into_any()
                     } else {
@@ -367,23 +564,80 @@ where
                 if history.is_empty() {
                     view! {
                         <p class="history-empty">
-                            "No past games saved in storage yet. Completed games are automatically saved here."
+                            "No games saved in storage yet. In-progress and completed games are automatically saved here."
                         </p>
                     }.into_any()
                 } else {
                     view! {
                         <div class="history-list">
                             {history.into_iter().map(|game| {
+                                let g_del_id = game.id.clone();
+                                let g_resume = game.clone();
+                                let is_done = game.is_completed;
                                 view! {
                                     <div class="history-game-item">
                                         <div class="history-game-summary">
                                             <div class="history-meta">
                                                 <span class="history-date">"📅 " {game.timestamp}</span>
-                                                <span class="history-rounds-tag">{format!("{} Rounds", game.total_rounds)}</span>
+                                                <span class="history-rounds-tag">
+                                                    {if is_done {
+                                                        format!("{} Rounds", game.total_rounds)
+                                                    } else {
+                                                        format!("Round {} of {}", game.current_round.max(1), game.total_rounds)
+                                                    }}
+                                                </span>
+                                                {if is_done {
+                                                    view! { <span class="history-status-badge completed">"✓ Completed"</span> }.into_any()
+                                                } else {
+                                                    view! { <span class="history-status-badge in-progress">"● In Progress"</span> }.into_any()
+                                                }}
                                             </div>
+                                            <div class="history-actions">
+                                                {if !is_done {
+                                                    view! {
+                                                        <button
+                                                            type="button"
+                                                            class="btn-resume-item"
+                                                            title="Continue playing this game"
+                                                            on:click=move |_| on_resume(g_resume.clone())
+                                                        >
+                                                            "▶ Continue"
+                                                        </button>
+                                                    }.into_any()
+                                                } else {
+                                                    view! { <span /> }.into_any()
+                                                }}
+                                                <button
+                                                    type="button"
+                                                    class="btn-delete-game"
+                                                    title="Delete this game record"
+                                                    on:click=move |_| on_delete(g_del_id.clone())
+                                                >
+                                                    "🗑️"
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="history-game-details">
                                             <div class="history-winner">
-                                                "🏆 Winner: " <strong>{game.winner_name}</strong>
-                                                <span class="winner-score">{format!(" ({} pts)", game.winner_score)}</span>
+                                                {if is_done {
+                                                    view! {
+                                                        <span>
+                                                            "🏆 Winner: " <strong>{game.winner_name}</strong>
+                                                            <span class="winner-score">{format!(" ({} pts)", game.winner_score)}</span>
+                                                        </span>
+                                                    }.into_any()
+                                                } else if !game.completed_rounds.is_empty() {
+                                                    view! {
+                                                        <span>
+                                                            "🎯 Leader: " <strong>{game.winner_name}</strong>
+                                                            <span class="winner-score">{format!(" ({} pts)", game.winner_score)}</span>
+                                                        </span>
+                                                    }.into_any()
+                                                } else {
+                                                    view! {
+                                                        <span>"🎯 Match in progress • Round 1"</span>
+                                                    }.into_any()
+                                                }}
                                             </div>
                                         </div>
                                         <div class="history-standings-row">
@@ -416,7 +670,7 @@ where
 // SETUP VIEW
 // -------------------------------------------------------------
 #[component]
-fn SetupView<F, G, CH>(
+fn SetupView<F, G, CH, DH, RH>(
     num_players: ReadSignal<usize>,
     player_names: ReadSignal<Vec<String>>,
     set_player_names: WriteSignal<Vec<String>>,
@@ -424,11 +678,15 @@ fn SetupView<F, G, CH>(
     on_count_change: F,
     on_start: G,
     on_clear_history: CH,
+    on_delete_history: DH,
+    on_resume_game: RH,
 ) -> impl IntoView
 where
     F: Fn(usize) + Copy + Send + Sync + 'static,
     G: Fn(leptos::ev::MouseEvent) + Send + Sync + 'static,
     CH: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+    DH: Fn(String) + Copy + Send + Sync + 'static,
+    RH: Fn(GameRecord) + Copy + Send + Sync + 'static,
 {
     view! {
         <div class="setup-card">
@@ -439,6 +697,61 @@ where
                     "Track bids, tricks won, bags, and penalties across 13 rounds of play."
                 </p>
             </div>
+
+            // Active in-progress game banner if one exists
+            {move || {
+                let history = game_history.get();
+                if let Some(in_prog) = history.iter().find(|g| !g.is_completed).cloned() {
+                    let in_prog_del = in_prog.clone();
+                    let in_prog_resume = in_prog.clone();
+                    let player_names_str = in_prog.players.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+                    view! {
+                        <div class="resume-game-banner">
+                            <div class="resume-banner-content">
+                                <div class="resume-banner-header">
+                                    <span class="resume-banner-badge">"⚡ Active Match Saved"</span>
+                                    <span class="resume-banner-time">{in_prog.timestamp}</span>
+                                </div>
+                                <div class="resume-banner-title">
+                                    {format!("Round {} of {}", in_prog.current_round.max(1), in_prog.total_rounds)}
+                                </div>
+                                <div class="resume-banner-details">
+                                    <span class="resume-players">"Players: " {player_names_str}</span>
+                                    {if !in_prog.completed_rounds.is_empty() {
+                                        view! {
+                                            <span class="resume-leader">
+                                                " • Leader: " <strong>{in_prog.winner_name.clone()}</strong>
+                                                {format!(" ({} pts)", in_prog.winner_score)}
+                                            </span>
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="resume-leader">" • Bids being placed"</span> }.into_any()
+                                    }}
+                                </div>
+                            </div>
+                            <div class="resume-banner-actions">
+                                <button
+                                    type="button"
+                                    class="btn-primary btn-resume"
+                                    on:click=move |_| on_resume_game(in_prog_resume.clone())
+                                >
+                                    "▶ Continue Game"
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn-discard"
+                                    title="Discard this in-progress game"
+                                    on:click=move |_| on_delete_history(in_prog_del.id.clone())
+                                >
+                                    "✕ Discard"
+                                </button>
+                            </div>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! { <span /> }.into_any()
+                }
+            }}
 
             <div class="setup-section">
                 <label class="section-label">"Number of Players"</label>
@@ -505,8 +818,13 @@ where
                 "Start Game (13 Rounds) ➔"
             </button>
 
-            // Last 5 Games History
-            <RecentHistoryView game_history=game_history on_clear=on_clear_history />
+            // Last 10 Games History
+            <RecentHistoryView
+                game_history=game_history
+                on_clear=on_clear_history
+                on_delete=on_delete_history
+                on_resume=on_resume_game
+            />
         </div>
     }
 }
@@ -1302,16 +1620,20 @@ where
 // GAME OVER VIEW
 // -------------------------------------------------------------
 #[component]
-fn GameOverView<N, CH>(
+fn GameOverView<N, CH, DH, RH>(
     players: ReadSignal<Vec<Player>>,
     completed_rounds: ReadSignal<Vec<RoundRecord>>,
     game_history: ReadSignal<Vec<GameRecord>>,
     on_new_game: N,
     on_clear_history: CH,
+    on_delete_history: DH,
+    on_resume_game: RH,
 ) -> impl IntoView
 where
     N: Fn(leptos::ev::MouseEvent) + Send + Sync + 'static,
     CH: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+    DH: Fn(String) + Copy + Send + Sync + 'static,
+    RH: Fn(GameRecord) + Copy + Send + Sync + 'static,
 {
     let standings = move || {
         let p = players.get();
@@ -1366,37 +1688,44 @@ where
             // Standings Table
             <div class="final-standings-card">
                 <h3>"Final Results Breakdown"</h3>
-                <table class="final-table">
-                    <thead>
-                        <tr>
-                            <th>"Rank"</th>
-                            <th>"Player"</th>
-                            <th>"Total Score"</th>
-                            <th>"Tricks Won"</th>
-                            <th>"Total Bags"</th>
-                            <th>"Penalties"</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {move || {
-                            standings().into_iter().map(|s| {
-                                view! {
-                                    <tr>
-                                        <td><strong>{format!("#{}", s.rank)}</strong></td>
-                                        <td>{s.name}</td>
-                                        <td class="final-score-cell">{format!("{} pts", s.total_score)}</td>
-                                        <td>{s.total_tricks_won}</td>
-                                        <td>{s.total_bags_accumulated}</td>
-                                        <td>{format!("{} (-{} pts)", s.bag_penalties_count, s.bag_penalties_count * 50)}</td>
-                                    </tr>
-                                }
-                            }).collect_view()
-                        }}
-                    </tbody>
-                </table>
+                <div class="final-table-scroll">
+                    <table class="final-table">
+                        <thead>
+                            <tr>
+                                <th>"Rank"</th>
+                                <th>"Player"</th>
+                                <th>"Total Score"</th>
+                                <th>"Tricks Won"</th>
+                                <th>"Total Bags"</th>
+                                <th>"Penalties"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {move || {
+                                standings().into_iter().map(|s| {
+                                    view! {
+                                        <tr>
+                                            <td><strong>{format!("#{}", s.rank)}</strong></td>
+                                            <td>{s.name}</td>
+                                            <td class="final-score-cell">{format!("{} pts", s.total_score)}</td>
+                                            <td>{s.total_tricks_won}</td>
+                                            <td>{s.total_bags_accumulated}</td>
+                                            <td>{format!("{} (-{} pts)", s.bag_penalties_count, s.bag_penalties_count * 50)}</td>
+                                        </tr>
+                                    }
+                                }).collect_view()
+                            }}
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
-            <RecentHistoryView game_history=game_history on_clear=on_clear_history />
+            <RecentHistoryView
+                game_history=game_history
+                on_clear=on_clear_history
+                on_delete=on_delete_history
+                on_resume=on_resume_game
+            />
 
             <button type="button" class="btn-primary btn-large btn-block" on:click=on_new_game>
                 "Start New Game ➔"

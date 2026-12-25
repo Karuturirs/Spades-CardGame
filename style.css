@@ -54,6 +54,11 @@ body {
   min-height: 100vh;
 }
 
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* -------------------------------------------------------------
    Layout Structure
    ------------------------------------------------------------- */
@@ -241,6 +246,109 @@ button:active {
   margin: 0;
 }
 
+/* -------------------------------------------------------------
+   IN-PROGRESS RESUME BANNER
+   ------------------------------------------------------------- */
+.resume-game-banner {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.16) 0%, rgba(168, 85, 247, 0.12) 100%);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: 0 4px 18px rgba(99, 102, 241, 0.18);
+  text-align: left;
+}
+
+.resume-banner-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.resume-banner-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.resume-banner-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.resume-banner-time {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.resume-banner-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.resume-banner-details {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.resume-banner-details strong {
+  color: #38bdf8;
+}
+
+.resume-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-resume {
+  background: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-purple) 100%);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 9px 18px;
+  border-radius: var(--radius-md);
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+}
+
+.btn-resume:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.5);
+}
+
+.btn-discard {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #f87171;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-discard:hover {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.6);
+}
+
 .setup-section {
   margin-bottom: 24px;
 }
@@ -309,7 +417,7 @@ button:active {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-main);
   outline: none;
   transition: border-color 0.15s ease;
@@ -1294,8 +1402,15 @@ button:active {
   font-size: 18px;
 }
 
+.final-table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--radius-md);
+}
+
 .final-table {
   width: 100%;
+  min-width: 520px;
   border-collapse: collapse;
   font-size: 14px;
 }
@@ -1437,6 +1552,76 @@ button:active {
   font-size: 11px;
 }
 
+.history-status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.history-status-badge.in-progress {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.history-status-badge.completed {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-resume-item {
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  color: #a5b4fc;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-resume-item:hover {
+  background: var(--accent-primary);
+  color: #fff;
+  border-color: var(--accent-primary);
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
+}
+
+.btn-delete-game {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.btn-delete-game:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #f87171;
+}
+
+.history-game-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .history-winner {
   font-size: 13px;
   color: var(--text-main);
@@ -1475,4 +1660,364 @@ button:active {
 
 .history-player-chip strong {
   color: var(--text-main);
+}
+
+/* ==========================================================================
+   Responsive & Adaptive Media Queries (Mobile & Tablet)
+   ========================================================================== */
+
+/* -------------------------------------------------------------
+   Scrollbar & Touch Optimizations
+   ------------------------------------------------------------- */
+.ledger-scroll,
+.standings-strip,
+.standings-cards,
+.final-table-scroll,
+.scorecards-grid {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.ledger-scroll::-webkit-scrollbar,
+.standings-strip::-webkit-scrollbar,
+.standings-cards::-webkit-scrollbar,
+.final-table-scroll::-webkit-scrollbar,
+.scorecards-grid::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.ledger-scroll::-webkit-scrollbar-track,
+.standings-strip::-webkit-scrollbar-track,
+.standings-cards::-webkit-scrollbar-track,
+.final-table-scroll::-webkit-scrollbar-track,
+.scorecards-grid::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ledger-scroll::-webkit-scrollbar-thumb,
+.standings-strip::-webkit-scrollbar-thumb,
+.standings-cards::-webkit-scrollbar-thumb,
+.final-table-scroll::-webkit-scrollbar-thumb,
+.scorecards-grid::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.ledger-scroll::-webkit-scrollbar-thumb:hover,
+.standings-strip::-webkit-scrollbar-thumb:hover,
+.standings-cards::-webkit-scrollbar-thumb:hover,
+.final-table-scroll::-webkit-scrollbar-thumb:hover,
+.scorecards-grid::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* -------------------------------------------------------------
+   Tablet & Medium Viewports (<= 768px)
+   ------------------------------------------------------------- */
+@media (max-width: 768px) {
+  .app-container {
+    padding: 0 14px 28px;
+  }
+
+  .app-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 4px 14px;
+    margin-bottom: 18px;
+  }
+
+  .header-brand {
+    order: 1;
+  }
+
+  .app-header button {
+    order: 2;
+  }
+
+  .header-rules-badge {
+    order: 3;
+    width: 100%;
+    text-align: center;
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+
+  .setup-card {
+    max-width: 100%;
+    margin: 16px auto;
+    padding: 26px 20px;
+    border-radius: var(--radius-lg);
+  }
+
+  .round-control-card {
+    padding: 18px 16px;
+    border-radius: var(--radius-lg);
+  }
+
+  .round-header-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .phase-indicator {
+    width: 100%;
+  }
+
+  .phase-indicator .badge {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .player-controls-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 14px;
+  }
+
+  .phase-footer-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .phase-footer-bar > * {
+    width: 100%;
+    text-align: center;
+    justify-content: center;
+  }
+
+  .phase-footer-bar .bids-summary,
+  .phase-footer-bar .wins-validation-status {
+    order: 1;
+  }
+
+  .phase-footer-bar .btn-primary {
+    order: 2;
+  }
+
+  .phase-footer-bar .btn-secondary {
+    order: 3;
+  }
+
+  .ledger-container {
+    padding: 16px 12px;
+    border-radius: var(--radius-lg);
+  }
+
+  .modal-card {
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 22px 18px;
+    width: 94%;
+    border-radius: var(--radius-lg);
+  }
+
+  .podium-grid {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+  }
+
+  .podium-1st {
+    transform: none;
+  }
+
+  .final-standings-card {
+    padding: 18px 14px;
+    border-radius: var(--radius-lg);
+  }
+
+  .victory-banner {
+    padding: 24px 16px;
+    border-radius: var(--radius-lg);
+  }
+
+  .history-card {
+    padding: 18px 14px;
+    border-radius: var(--radius-lg);
+  }
+
+  .history-card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .history-game-summary {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .history-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* -------------------------------------------------------------
+   Small Mobile Viewports (<= 480px)
+   ------------------------------------------------------------- */
+@media (max-width: 480px) {
+  .app-container {
+    padding: 0 10px 20px;
+  }
+
+  .brand-title {
+    font-size: 17px;
+  }
+
+  .brand-suit {
+    font-size: 22px;
+  }
+
+  .brand-tag {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+
+  .setup-card {
+    padding: 20px 12px;
+    margin: 10px auto;
+  }
+
+  .card-hero h2 {
+    font-size: 22px;
+  }
+
+  .card-hero .card-icon {
+    font-size: 38px;
+  }
+
+  .player-count-picker {
+    gap: 6px;
+  }
+
+  .btn-count {
+    padding: 10px 0;
+    font-size: 15px;
+  }
+
+  .player-input-row {
+    gap: 8px;
+  }
+
+  .player-badge {
+    width: 28px;
+    font-size: 11px;
+  }
+
+  .rules-recap-box {
+    padding: 12px;
+    font-size: 12px;
+  }
+
+  .rules-recap-box ul {
+    padding-left: 16px;
+    font-size: 12px;
+  }
+
+  .player-controls-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .player-control-tile {
+    padding: 14px 12px;
+  }
+
+  .stepper-row {
+    gap: 12px;
+  }
+
+  .btn-step {
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
+  }
+
+  .input-step-value {
+    width: 60px;
+    height: 44px;
+    font-size: 22px;
+  }
+
+  .round-num {
+    font-size: 20px;
+  }
+
+  .round-cards {
+    font-size: 12px;
+  }
+
+  .round-dealer-badge {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+
+  .btn-large {
+    padding: 12px 18px;
+    font-size: 15px;
+  }
+
+  .modal-card {
+    padding: 18px 12px;
+    width: 96%;
+  }
+
+  .modal-player-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .modal-inputs-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .modal-actions {
+    flex-direction: column-reverse;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .modal-actions button {
+    width: 100%;
+  }
+
+  .decision-icon {
+    font-size: 36px;
+  }
+
+  .decision-status-box {
+    padding: 10px 12px;
+  }
+
+  .leader-highlight {
+    font-size: 16px;
+  }
+
+  .podium-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .winner-announcement {
+    font-size: 16px;
+  }
+
+  .winner-announcement strong {
+    font-size: 19px;
+  }
+
+  .resume-banner-actions {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+
+  .resume-banner-actions button {
+    flex: 1;
+  }
 }
