@@ -8,6 +8,7 @@ pub enum AppPhase {
     Setup,
     Bidding,
     EnteringWins,
+    Round13Prompt,
     GameOver,
 }
 
@@ -25,8 +26,12 @@ pub fn App() -> impl IntoView {
     // Active game state
     let (phase, set_phase) = signal(AppPhase::Setup);
     let (players, set_players) = signal(Vec::<Player>::new());
-    let (current_round, set_current_round) = signal(1usize); // 1 to 13
+    let (current_round, set_current_round) = signal(1usize); // 1 to 25
+    let (total_rounds, set_total_rounds) = signal(13usize); // 13 standard, or 25 if extended reverse
     let (completed_rounds, set_completed_rounds) = signal(Vec::<RoundRecord>::new());
+
+    // Persistent game history state (last 5 games stored in localStorage)
+    let (game_history, set_game_history) = signal(load_game_history());
 
     // Current round input buffers
     let (current_bids, set_current_bids) = signal(Vec::<i32>::new());
@@ -72,6 +77,7 @@ pub fn App() -> impl IntoView {
         let p_count = new_players.len();
         set_players.set(new_players);
         set_completed_rounds.set(Vec::new());
+        set_total_rounds.set(13);
         set_current_round.set(1);
         set_current_bids.set(vec![0; p_count]);
         set_current_wins.set(vec![0; p_count]);
@@ -82,6 +88,7 @@ pub fn App() -> impl IntoView {
     // Reset back to setup screen
     let reset_game = move |_| {
         set_phase.set(AppPhase::Setup);
+        set_total_rounds.set(13);
         set_completed_rounds.set(Vec::new());
         set_current_round.set(1);
         set_editing_round.set(None);
@@ -99,10 +106,28 @@ pub fn App() -> impl IntoView {
         set_phase.set(AppPhase::Bidding);
     };
 
+    // Record game in persistent storage
+    let record_game_completion = move |tot_r: usize| {
+        let p_list = players.get();
+        let r_list = completed_rounds.get();
+        if !r_list.is_empty() {
+            let timestamp = get_current_timestamp();
+            let record = create_game_record(&p_list, &r_list, tot_r, timestamp);
+            let updated = save_completed_game(record);
+            set_game_history.set(updated);
+        }
+    };
+
+    // Clear saved history
+    let clear_history = move |_| {
+        clear_game_history();
+        set_game_history.set(Vec::new());
+    };
+
     // Submit tricks won for current round
     let submit_round = move |_| {
         let r_num = current_round.get();
-        let cards = r_num;
+        let cards = get_round_cards(r_num);
         let bids = current_bids.get();
         let wins = current_wins.get();
         let p_list = players.get();
@@ -123,15 +148,21 @@ pub fn App() -> impl IntoView {
             })
             .collect();
 
+        let dealer_id = get_dealer_index(r_num, p_list.len());
         set_completed_rounds.update(|records| {
             records.push(RoundRecord {
                 round_num: r_num,
                 cards,
+                dealer_id,
                 player_data: round_data,
             });
         });
 
-        if r_num >= 13 {
+        if r_num == 13 && total_rounds.get() == 13 {
+            // Prompt user if they want to play reverse rounds (12 to 1) or finish now
+            set_phase.set(AppPhase::Round13Prompt);
+        } else if r_num >= total_rounds.get() {
+            record_game_completion(total_rounds.get());
             set_phase.set(AppPhase::GameOver);
         } else {
             let next_r = r_num + 1;
@@ -142,9 +173,25 @@ pub fn App() -> impl IntoView {
         }
     };
 
+    // User chooses to play reverse rounds (12 down to 1 cards, 25 rounds total)
+    let continue_to_reverse_rounds = move |_| {
+        set_total_rounds.set(25);
+        set_current_round.set(14);
+        let p_count = players.get().len();
+        set_current_bids.set(vec![0; p_count]);
+        set_current_wins.set(vec![0; p_count]);
+        set_phase.set(AppPhase::Bidding);
+    };
+
+    // User chooses to conclude game at round 13
+    let finish_game_at_round_13 = move |_| {
+        record_game_completion(13);
+        set_phase.set(AppPhase::GameOver);
+    };
+
     // Update individual player bid
     let update_bid = move |player_idx: usize, delta: i32| {
-        let max_cards = current_round.get() as i32;
+        let max_cards = get_round_cards(current_round.get()) as i32;
         set_current_bids.update(|bids| {
             if let Some(b) = bids.get_mut(player_idx) {
                 *b = (*b + delta).clamp(0, max_cards);
@@ -154,7 +201,7 @@ pub fn App() -> impl IntoView {
 
     // Set individual player bid directly
     let set_bid_value = move |player_idx: usize, val: i32| {
-        let max_cards = current_round.get() as i32;
+        let max_cards = get_round_cards(current_round.get()) as i32;
         set_current_bids.update(|bids| {
             if let Some(b) = bids.get_mut(player_idx) {
                 *b = val.clamp(0, max_cards);
@@ -164,7 +211,7 @@ pub fn App() -> impl IntoView {
 
     // Update individual player tricks won
     let update_win = move |player_idx: usize, delta: i32| {
-        let max_cards = current_round.get() as i32;
+        let max_cards = get_round_cards(current_round.get()) as i32;
         set_current_wins.update(|wins| {
             if let Some(w) = wins.get_mut(player_idx) {
                 *w = (*w + delta).clamp(0, max_cards);
@@ -174,7 +221,7 @@ pub fn App() -> impl IntoView {
 
     // Set individual player tricks won directly
     let set_win_value = move |player_idx: usize, val: i32| {
-        let max_cards = current_round.get() as i32;
+        let max_cards = get_round_cards(current_round.get()) as i32;
         set_current_wins.update(|wins| {
             if let Some(w) = wins.get_mut(player_idx) {
                 *w = val.clamp(0, max_cards);
@@ -207,7 +254,13 @@ pub fn App() -> impl IntoView {
                     <span class="brand-tag">"Companion"</span>
                 </div>
                 <div class="header-rules-badge">
-                    <span>"13 Rounds (1 → 13 Cards) • 🎒 5 Bags = -50"</span>
+                    {move || {
+                        if total_rounds.get() > 13 {
+                            view! { <span>"25 Rounds (1 → 13 → 1 Cards) • 🎒 5 Bags = -50"</span> }.into_any()
+                        } else {
+                            view! { <span>"13 Rounds (1 → 13 Cards) • 🎒 5 Bags = -50"</span> }.into_any()
+                        }
+                    }}
                 </div>
                 {move || {
                     if phase.get() != AppPhase::Setup {
@@ -230,16 +283,19 @@ pub fn App() -> impl IntoView {
                             num_players=num_players
                             player_names=player_names
                             set_player_names=set_player_names
+                            game_history=game_history
                             on_count_change=update_player_count
                             on_start=start_game
+                            on_clear_history=clear_history
                         />
                     }.into_any(),
 
-                    AppPhase::Bidding | AppPhase::EnteringWins => view! {
+                    AppPhase::Bidding | AppPhase::EnteringWins | AppPhase::Round13Prompt => view! {
                         <ActiveGameView
                             phase=phase
                             players=players
                             current_round=current_round
+                            total_rounds=total_rounds
                             completed_rounds=completed_rounds
                             current_bids=current_bids
                             current_wins=current_wins
@@ -254,6 +310,8 @@ pub fn App() -> impl IntoView {
                             on_edit_round=edit_completed_round
                             on_save_edit=save_edited_round
                             on_cancel_edit=move |_| set_editing_round.set(None)
+                            on_continue_reverse=continue_to_reverse_rounds
+                            on_finish_game=finish_game_at_round_13
                         />
                     }.into_any(),
 
@@ -261,7 +319,9 @@ pub fn App() -> impl IntoView {
                         <GameOverView
                             players=players
                             completed_rounds=completed_rounds
+                            game_history=game_history
                             on_new_game=reset_game
+                            on_clear_history=clear_history
                         />
                     }.into_any(),
                 }}
@@ -271,19 +331,104 @@ pub fn App() -> impl IntoView {
 }
 
 // -------------------------------------------------------------
+// RECENT GAME HISTORY VIEW
+// -------------------------------------------------------------
+#[component]
+fn RecentHistoryView<CH>(
+    game_history: ReadSignal<Vec<GameRecord>>,
+    on_clear: CH,
+) -> impl IntoView
+where
+    CH: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+{
+    view! {
+        <div class="history-card">
+            <div class="history-card-header">
+                <div class="history-title-group">
+                    <span class="history-icon">"📜"</span>
+                    <h3>"Recent Game History"</h3>
+                    <span class="history-badge">"Last 5 Games Saved"</span>
+                </div>
+                {move || {
+                    let history = game_history.get();
+                    if !history.is_empty() {
+                        view! {
+                            <button type="button" class="btn-clear-history" on:click=on_clear>
+                                "Clear History"
+                            </button>
+                        }.into_any()
+                    } else {
+                        view! { <span /> }.into_any()
+                    }
+                }}
+            </div>
+            {move || {
+                let history = game_history.get();
+                if history.is_empty() {
+                    view! {
+                        <p class="history-empty">
+                            "No past games saved in storage yet. Completed games are automatically saved here."
+                        </p>
+                    }.into_any()
+                } else {
+                    view! {
+                        <div class="history-list">
+                            {history.into_iter().map(|game| {
+                                view! {
+                                    <div class="history-game-item">
+                                        <div class="history-game-summary">
+                                            <div class="history-meta">
+                                                <span class="history-date">"📅 " {game.timestamp}</span>
+                                                <span class="history-rounds-tag">{format!("{} Rounds", game.total_rounds)}</span>
+                                            </div>
+                                            <div class="history-winner">
+                                                "🏆 Winner: " <strong>{game.winner_name}</strong>
+                                                <span class="winner-score">{format!(" ({} pts)", game.winner_score)}</span>
+                                            </div>
+                                        </div>
+                                        <div class="history-standings-row">
+                                            {game.standings.into_iter().map(|p| {
+                                                let medal = match p.rank {
+                                                    1 => "🥇",
+                                                    2 => "🥈",
+                                                    3 => "🥉",
+                                                    _ => "•",
+                                                };
+                                                view! {
+                                                    <span class=format!("history-player-chip rank-{}", p.rank)>
+                                                        {medal} " " {p.name} ": " <strong>{format!("{} pts", p.total_score)}</strong>
+                                                    </span>
+                                                }
+                                            }).collect_view()}
+                                        </div>
+                                    </div>
+                                }
+                            }).collect_view()}
+                        </div>
+                    }.into_any()
+                }
+            }}
+        </div>
+    }
+}
+
+// -------------------------------------------------------------
 // SETUP VIEW
 // -------------------------------------------------------------
 #[component]
-fn SetupView<F, G>(
+fn SetupView<F, G, CH>(
     num_players: ReadSignal<usize>,
     player_names: ReadSignal<Vec<String>>,
     set_player_names: WriteSignal<Vec<String>>,
+    game_history: ReadSignal<Vec<GameRecord>>,
     on_count_change: F,
     on_start: G,
+    on_clear_history: CH,
 ) -> impl IntoView
 where
     F: Fn(usize) + Copy + Send + Sync + 'static,
     G: Fn(leptos::ev::MouseEvent) + Send + Sync + 'static,
+    CH: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
 {
     view! {
         <div class="setup-card">
@@ -345,8 +490,10 @@ where
             </div>
 
             <div class="rules-recap-box">
-                <h4>"📜 Scoring Rules Summary"</h4>
+                <h4>"📜 Rules & Dealing Summary"</h4>
                 <ul>
+                    <li>"Game format: Standard <strong>13 rounds</strong> (1 → 13 cards), with an option at Round 13 to play <strong>12 reverse rounds</strong> (12 → 1 cards, 25 total)."</li>
+                    <li>"Card distribution: Rotates every round — <strong>Player 1</strong> distributes in Round 1, <strong>Player 2</strong> in Round 2, and so on."</li>
                     <li>"Exact guess: <strong>10 points</strong> per trick (0 points if guessed 0)."</li>
                     <li>"Overtricks: <strong>+1 point</strong> and <strong>+1 bag</strong> per overtrick."</li>
                     <li>"Undertricks: <strong>-(guess × 10) + won</strong> (e.g. guess 3, win 1 = -29)."</li>
@@ -357,6 +504,9 @@ where
             <button type="button" class="btn-primary btn-large btn-block" on:click=on_start>
                 "Start Game (13 Rounds) ➔"
             </button>
+
+            // Last 5 Games History
+            <RecentHistoryView game_history=game_history on_clear=on_clear_history />
         </div>
     }
 }
@@ -365,10 +515,11 @@ where
 // ACTIVE GAME VIEW
 // -------------------------------------------------------------
 #[component]
-fn ActiveGameView<B, SB, W, SW, LB, BB, SR, ER, SE, CE>(
+fn ActiveGameView<B, SB, W, SW, LB, BB, SR, ER, SE, CE, CR, FG>(
     phase: ReadSignal<AppPhase>,
     players: ReadSignal<Vec<Player>>,
     current_round: ReadSignal<usize>,
+    total_rounds: ReadSignal<usize>,
     completed_rounds: ReadSignal<Vec<RoundRecord>>,
     current_bids: ReadSignal<Vec<i32>>,
     current_wins: ReadSignal<Vec<i32>>,
@@ -383,6 +534,8 @@ fn ActiveGameView<B, SB, W, SW, LB, BB, SR, ER, SE, CE>(
     on_edit_round: ER,
     on_save_edit: SE,
     on_cancel_edit: CE,
+    on_continue_reverse: CR,
+    on_finish_game: FG,
 ) -> impl IntoView
 where
     B: Fn(usize, i32) + Copy + Send + Sync + 'static,
@@ -395,6 +548,8 @@ where
     ER: Fn(usize) + Copy + Send + Sync + 'static,
     SE: Fn(usize, Vec<PlayerRoundData>) + Copy + Send + Sync + 'static,
     CE: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+    CR: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+    FG: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
 {
     // Derive standings
     let standings = move || {
@@ -403,7 +558,7 @@ where
         compute_all_standings(&p, &r)
     };
 
-    let total_cards = move || current_round.get();
+    let total_cards = move || get_round_cards(current_round.get());
 
     // Sum of bids in current round
     let sum_bids = move || current_bids.get().iter().sum::<i32>();
@@ -413,6 +568,19 @@ where
 
     // Validate wins match round cards
     let wins_valid = move || sum_wins() == total_cards() as i32;
+
+    // Distributor / dealer for the current round (Player 1 starts, rotates each round)
+    let current_dealer_idx = move || {
+        let count = players.get().len();
+        get_dealer_index(current_round.get(), count)
+    };
+
+    let current_dealer_name = move || {
+        let p_list = players.get();
+        get_dealer(current_round.get(), &p_list)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "—".to_string())
+    };
 
     view! {
         <div class="active-dashboard">
@@ -449,6 +617,11 @@ where
                     <div class="round-badge">
                         <span class="round-num">{move || format!("Round {}", current_round.get())}</span>
                         <span class="round-cards">{move || format!("🃏 {} Cards dealt each", total_cards())}</span>
+                        <span class="round-dealer-badge" title="Player who distributes cards this round">
+                            <span class="dealer-badge-icon">"🔀"</span>
+                            <span class="dealer-badge-label">"Distributing:"</span>
+                            <strong class="dealer-badge-name">{current_dealer_name}</strong>
+                        </span>
                     </div>
                     <div class="phase-indicator">
                         {move || match phase.get() {
@@ -469,6 +642,7 @@ where
                         let p_list = players.get();
                         let bids = current_bids.get();
                         let cards = total_cards() as i32;
+                        let active_dealer_idx = current_dealer_idx();
 
                         view! {
                             <div class="input-phase-content">
@@ -479,12 +653,24 @@ where
                                 </p>
                                 <div class="player-controls-grid">
                                     {p_list.into_iter().enumerate().map(|(idx, p)| {
+                                        let is_dealer = idx == active_dealer_idx;
                                         let bid = bids.get(idx).copied().unwrap_or(0);
                                         let is_minus_disabled = bid <= 0;
                                         let is_plus_disabled = bid >= cards;
                                         view! {
-                                            <div class="player-control-tile">
-                                                <div class="tile-player-name">{p.name}</div>
+                                            <div class=if is_dealer { "player-control-tile is-dealer" } else { "player-control-tile" }>
+                                                <div class="tile-header-row">
+                                                    <div class="tile-player-name">{p.name}</div>
+                                                    {if is_dealer {
+                                                        view! {
+                                                            <span class="badge-dealer" title="Distributes cards this round">
+                                                                "🔀 Dealer"
+                                                            </span>
+                                                        }.into_any()
+                                                    } else {
+                                                        view! { <span /> }.into_any()
+                                                    }}
+                                                </div>
                                                 <div class="stepper-row">
                                                     <button
                                                         type="button"
@@ -540,6 +726,7 @@ where
                         let bids = current_bids.get();
                         let wins = current_wins.get();
                         let cards = total_cards() as i32;
+                        let active_dealer_idx = current_dealer_idx();
 
                         view! {
                             <div class="input-phase-content">
@@ -548,6 +735,7 @@ where
                                 </p>
                                 <div class="player-controls-grid">
                                     {p_list.into_iter().enumerate().map(|(idx, p)| {
+                                        let is_dealer = idx == active_dealer_idx;
                                         let bid = bids.get(idx).copied().unwrap_or(0);
                                         let won = wins.get(idx).copied().unwrap_or(0);
                                         let (score_proj, bags_proj) = calculate_round_result(bid, won);
@@ -576,8 +764,19 @@ where
                                         let is_plus_disabled = won >= cards;
 
                                         view! {
-                                            <div class="player-control-tile">
-                                                <div class="tile-player-name">{p.name}</div>
+                                            <div class=if is_dealer { "player-control-tile is-dealer" } else { "player-control-tile" }>
+                                                <div class="tile-header-row">
+                                                    <div class="tile-player-name">{p.name}</div>
+                                                    {if is_dealer {
+                                                        view! {
+                                                            <span class="badge-dealer" title="Distributes cards this round">
+                                                                "🔀 Dealer"
+                                                            </span>
+                                                        }.into_any()
+                                                    } else {
+                                                        view! { <span /> }.into_any()
+                                                    }}
+                                                </div>
                                                 <div class="tile-bid-badge">{format!("Bid: {}", bid)}</div>
                                                 <div class="stepper-row">
                                                     <button
@@ -676,7 +875,7 @@ where
                         <thead>
                             <tr>
                                 <th class="col-round">"Round"</th>
-                                <th class="col-cards">"Cards"</th>
+                                <th class="col-dealer">"Distributor"</th>
                                 {move || {
                                     players.get().into_iter().map(|p| {
                                         view! {
@@ -700,17 +899,27 @@ where
                                 let cur_phase = phase.get();
                                 let completed = completed_rounds.get();
                                 let p_list = players.get();
+                                let max_r = total_rounds.get();
 
-                                (1..=13).map(|r_num| {
-                                    let is_current = cur_r == r_num && cur_phase != AppPhase::GameOver;
+                                (1..=max_r).map(|r_num| {
+                                    let is_current = cur_r == r_num && cur_phase != AppPhase::GameOver && cur_phase != AppPhase::Round13Prompt;
                                     let round_record = completed.get(r_num - 1).cloned();
+                                    let d_name = get_dealer(r_num, &p_list)
+                                        .map(|p| p.name.clone())
+                                        .unwrap_or_else(|| "—".to_string());
+                                    let cards = get_round_cards(r_num);
 
                                     view! {
                                         <tr class=if is_current { "row-current" } else { "" }>
                                             <td class="cell-round">
                                                 <span class="round-circle">{r_num}</span>
+                                                <span class="round-cards-badge">{format!("{}🃏", cards)}</span>
                                             </td>
-                                            <td class="cell-cards">{r_num}</td>
+                                            <td class="cell-dealer">
+                                                <span class=if is_current { "dealer-tag current-dealer" } else { "dealer-tag" }>
+                                                    "🔀 " {d_name}
+                                                </span>
+                                            </td>
 
                                             {p_list.iter().enumerate().map(|(p_idx, _)| {
                                                 if let Some(ref record) = round_record {
@@ -830,6 +1039,22 @@ where
                     view! { <span /> }.into_any()
                 }
             }}
+
+            // Round 13 Extension Decision Modal
+            {move || {
+                if phase.get() == AppPhase::Round13Prompt {
+                    let st = standings();
+                    view! {
+                        <Round13PromptModal
+                            standings=st
+                            on_continue=on_continue_reverse
+                            on_finish=on_finish_game
+                        />
+                    }.into_any()
+                } else {
+                    view! { <span /> }.into_any()
+                }
+            }}
         </div>
     }
 }
@@ -863,6 +1088,10 @@ where
     let sum_wins = move || edited_wins.get().iter().sum::<i32>();
     let wins_valid = move || sum_wins() == cards;
 
+    let dealer_name = get_dealer(round_num, &players)
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "—".to_string());
+
     let p_for_save = players.clone();
     let handle_save = move |_| {
         let bids = edited_bids.get();
@@ -889,7 +1118,10 @@ where
         <div class="modal-backdrop">
             <div class="modal-card">
                 <h3>{format!("✏️ Correct Round {} (Cards: {})", round_num, cards)}</h3>
-                <p class="subtitle">"Adjust bids or tricks won for this past round."</p>
+                <p class="subtitle">
+                    "Adjust bids or tricks won for this past round • Distributing cards: "
+                    <strong class="dealer-name-highlight">"🔀 " {dealer_name}</strong>
+                </p>
 
                 <div class="modal-players-list">
                     {players.into_iter().enumerate().map(|(idx, p)| {
@@ -974,16 +1206,112 @@ where
 }
 
 // -------------------------------------------------------------
+// ROUND 13 EXTENSION PROMPT MODAL
+// -------------------------------------------------------------
+#[component]
+fn Round13PromptModal<C, F>(
+    standings: Vec<PlayerStanding>,
+    on_continue: C,
+    on_finish: F,
+) -> impl IntoView
+where
+    C: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+    F: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
+{
+    let leader_name = standings.first().map(|s| s.name.clone()).unwrap_or_default();
+    let leader_score = standings.first().map(|s| s.total_score).unwrap_or(0);
+
+    view! {
+        <div class="modal-backdrop">
+            <div class="modal-card modal-decision-card">
+                <div class="decision-icon">"🏁"</div>
+                <h3>"Round 13 Complete!"</h3>
+                <p class="subtitle">
+                    "You've completed all 13 ascending rounds (1 → 13 cards)."
+                </p>
+
+                <div class="decision-status-box">
+                    <span class="status-label">"Leader after 13 Rounds"</span>
+                    <strong class="leader-highlight">
+                        "🥇 " {leader_name} " (" {leader_score} " pts)"
+                    </strong>
+                </div>
+
+                // All Players Scorecards Section
+                <div class="decision-scorecards-box">
+                    <div class="scorecards-box-title">"📋 Player Scorecards (After Round 13)"</div>
+                    <div class="scorecards-grid">
+                        {standings.into_iter().map(|s| {
+                            let rank_icon = match s.rank {
+                                1 => "🥇",
+                                2 => "🥈",
+                                3 => "🥉",
+                                _ => "•",
+                            };
+                            let rank_class = format!("scorecard-item rank-{}", s.rank);
+                            view! {
+                                <div class=rank_class>
+                                    <div class="scorecard-player-info">
+                                        <span class="scorecard-rank">{rank_icon}</span>
+                                        <span class="scorecard-name">{s.name}</span>
+                                    </div>
+                                    <div class="scorecard-player-stats">
+                                        <span class="scorecard-score">{format!("{} pts", s.total_score)}</span>
+                                        <span class="scorecard-pill bags" title=format!("{} total bags, {} penalties", s.total_bags_accumulated, s.bag_penalties_count)>
+                                            {format!("🎒 {}/5", s.current_bags)}
+                                        </span>
+                                        <span class="scorecard-pill tricks" title="Tricks won">
+                                            {format!("🏆 {}", s.total_tricks_won)}
+                                        </span>
+                                    </div>
+                                </div>
+                            }
+                        }).collect_view()}
+                    </div>
+                </div>
+
+                <div class="decision-question">
+                    <h4>"Do you want to play more rounds?"</h4>
+                    <p>
+                        "You can continue the game with reverse rounds (12 → 1 cards, 25 rounds total), or finish now and see the final victory podium."
+                    </p>
+                </div>
+
+                <div class="decision-actions">
+                    <button
+                        type="button"
+                        class="btn-primary btn-large decision-btn-continue"
+                        on:click=on_continue
+                    >
+                        "🔄 Yes, Play Reverse Rounds (12 → 1)"
+                    </button>
+                    <button
+                        type="button"
+                        class="btn-secondary btn-large decision-btn-finish"
+                        on:click=on_finish
+                    >
+                        "🏆 No, Finish Game & Compute Scores"
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+// -------------------------------------------------------------
 // GAME OVER VIEW
 // -------------------------------------------------------------
 #[component]
-fn GameOverView<N>(
+fn GameOverView<N, CH>(
     players: ReadSignal<Vec<Player>>,
     completed_rounds: ReadSignal<Vec<RoundRecord>>,
+    game_history: ReadSignal<Vec<GameRecord>>,
     on_new_game: N,
+    on_clear_history: CH,
 ) -> impl IntoView
 where
     N: Fn(leptos::ev::MouseEvent) + Send + Sync + 'static,
+    CH: Fn(leptos::ev::MouseEvent) + Copy + Send + Sync + 'static,
 {
     let standings = move || {
         let p = players.get();
@@ -995,11 +1323,13 @@ where
         standings().first().map(|s| s.name.clone()).unwrap_or_default()
     };
 
+    let rounds_played = move || completed_rounds.get().len();
+
     view! {
         <div class="gameover-container">
             <div class="victory-banner">
                 <div class="banner-icon">"🎉 🏆 ♠️"</div>
-                <h2>"Game Complete! 13 Rounds Played"</h2>
+                <h2>{move || format!("Game Complete! {} Rounds Played", rounds_played())}</h2>
                 <div class="winner-announcement">
                     <span>"Winner: "</span>
                     <strong>{winner_name}</strong>
@@ -1065,6 +1395,8 @@ where
                     </tbody>
                 </table>
             </div>
+
+            <RecentHistoryView game_history=game_history on_clear=on_clear_history />
 
             <button type="button" class="btn-primary btn-large btn-block" on:click=on_new_game>
                 "Start New Game ➔"

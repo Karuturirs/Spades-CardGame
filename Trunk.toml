@@ -1,6 +1,8 @@
 [build]
 target = "index.html"
 dist = "dist"
+no_sri = true
+public_url = "./"
 
 [tools]
 wasm_opt = "off"

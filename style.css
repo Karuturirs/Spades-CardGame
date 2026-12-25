@@ -458,8 +458,9 @@ button:active {
 
 .round-badge {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .round-num {
@@ -475,6 +476,33 @@ button:active {
   background: rgba(255, 255, 255, 0.06);
   padding: 3px 10px;
   border-radius: 12px;
+}
+
+.round-dealer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.25));
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  padding: 4px 12px;
+  border-radius: 12px;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.15);
+}
+
+.dealer-badge-icon {
+  font-size: 14px;
+}
+
+.dealer-badge-label {
+  color: #c4b5fd;
+}
+
+.dealer-badge-name {
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .badge {
@@ -528,6 +556,36 @@ button:active {
 .player-control-tile:hover {
   background: var(--bg-card-hover);
   border-color: rgba(255, 255, 255, 0.15);
+}
+
+.player-control-tile.is-dealer {
+  border-color: rgba(168, 85, 247, 0.55);
+  background: linear-gradient(180deg, rgba(168, 85, 247, 0.12) 0%, rgba(30, 36, 46, 0.85) 100%);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.16);
+}
+
+.tile-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.badge-dealer {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 2px 8px;
+  background: rgba(168, 85, 247, 0.25);
+  color: #e9d5ff;
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .tile-player-name {
@@ -724,6 +782,37 @@ button:active {
   border-right: 1px solid var(--border-subtle);
 }
 
+.col-dealer {
+  min-width: 120px;
+}
+
+.cell-dealer {
+  font-size: 12px;
+}
+
+.dealer-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.dealer-tag.current-dealer {
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  font-weight: 700;
+}
+
+.dealer-name-highlight {
+  color: #c084fc;
+  font-weight: 700;
+}
+
 .th-player-title {
   font-size: 14px;
   color: #ffffff;
@@ -748,6 +837,17 @@ button:active {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   font-weight: 700;
+}
+
+.round-cards-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 6px;
+  border-radius: 8px;
+  margin-left: 6px;
 }
 
 .row-current {
@@ -915,6 +1015,171 @@ button:active {
   gap: 12px;
 }
 
+/* Round 13 Extension Decision Modal */
+.modal-decision-card {
+  max-width: 540px;
+  text-align: center;
+  padding: 32px 28px;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7), 0 0 30px rgba(168, 85, 247, 0.2);
+}
+
+.decision-icon {
+  font-size: 44px;
+  margin-bottom: 8px;
+}
+
+.decision-status-box {
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin: 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.status-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.leader-highlight {
+  font-size: 18px;
+  color: #38bdf8;
+}
+
+/* Scorecards inside Round 13 Modal */
+.decision-scorecards-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  margin: 16px 0;
+  text-align: left;
+}
+
+.scorecards-box-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 10px;
+}
+
+.scorecards-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.scorecard-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.scorecard-item.rank-1 {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.scorecard-player-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scorecard-rank {
+  font-size: 16px;
+}
+
+.scorecard-name {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.scorecard-player-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scorecard-score {
+  font-weight: 800;
+  color: var(--color-info);
+  font-size: 14px;
+}
+
+.scorecard-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.scorecard-pill.bags {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.scorecard-pill.tricks {
+  background: rgba(99, 102, 241, 0.18);
+  color: #c7d2fe;
+}
+
+.decision-question {
+  margin: 14px 0 20px;
+}
+
+.decision-question h4 {
+  font-size: 16px;
+  margin: 0 0 8px;
+  color: var(--text-main);
+}
+
+.decision-question p {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.decision-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.decision-btn-continue {
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  box-shadow: 0 4px 14px rgba(168, 85, 247, 0.35);
+  font-weight: 700;
+  font-size: 15px;
+  padding: 14px;
+}
+
+.decision-btn-continue:hover {
+  background: linear-gradient(135deg, #4f46e5, #9333ea);
+  transform: translateY(-1px);
+}
+
+.decision-btn-finish {
+  font-size: 14px;
+  padding: 12px;
+}
+
 /* -------------------------------------------------------------
    GAME OVER / PODIUM VIEW
    ------------------------------------------------------------- */
@@ -1051,4 +1316,163 @@ button:active {
 .final-score-cell {
   font-weight: 700;
   color: var(--color-info);
+}
+
+/* -------------------------------------------------------------
+   RECENT GAME HISTORY
+   ------------------------------------------------------------- */
+.history-card {
+  margin-top: 28px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 22px;
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  width: 100%;
+}
+
+.history-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.history-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-icon {
+  font-size: 20px;
+}
+
+.history-title-group h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.history-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.btn-clear-history {
+  background: transparent;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #f87171;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-clear-history:hover {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.6);
+}
+
+.history-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 8px 0;
+  font-style: italic;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.history-game-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: all 0.15s ease;
+}
+
+.history-game-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.history-game-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.history-rounds-tag {
+  background: rgba(99, 102, 241, 0.18);
+  color: #a5b4fc;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.history-winner {
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.history-winner strong {
+  color: #38bdf8;
+}
+
+.winner-score {
+  color: var(--color-info);
+  font-weight: 700;
+}
+
+.history-standings-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-player-chip {
+  font-size: 12px;
+  padding: 3px 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-muted);
+}
+
+.history-player-chip.rank-1 {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+}
+
+.history-player-chip strong {
+  color: var(--text-main);
 }
